@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>教务考勤异常核对工作台（本地离线版）</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- 引入本地离线 Excel 解析库，无任何外部网络请求 -->
+  <script src="lib/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div>
+        <h1>教务考勤异常核对工作台</h1>
+        <p class="subtitle">纯浏览器本地内存计算 · 数据零上传 · 断网可用</p>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-outline js-dl-tpl-bulu">⬇ 下载《学员补录详情》模板</button>
+        <button type="button" class="btn btn-outline js-dl-tpl-cancel">⬇ 下载《取消课工单》模板</button>
+        <span class="security-badge">本地离线模式</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 顶部三个步骤选项入口 -->
+    <section class="step-selector" aria-label="核对步骤选择">
+      <button type="button" class="step-card active" data-step="step1">
+        <span class="step-num">第一步</span>
+        <strong class="step-title">前一日未打卡分类</strong>
+        <span class="step-desc">上传 pclv 考勤表，拆分仅学生 / 仅教师 / 双方未打卡</span>
+      </button>
+
+      <button type="button" class="step-card" data-step="step2">
+        <span class="step-num">第二步</span>
+        <strong class="step-title">空备注回填 & 超48h弃审</strong>
+        <span class="step-desc">上传补录详情与取消课工单，自动归因并筛查超时弃审</span>
+      </button>
+
+      <button type="button" class="step-card" data-step="step3">
+        <span class="step-num">第三步</span>
+        <strong class="step-title">补录表与考勤表差异核对</strong>
+        <span class="step-desc">对比补录详情与 pclv，列出考勤表中缺失的课次</span>
+      </button>
+    </section>
+
+    <!-- ==================== 第一步面板 ==================== -->
+    <section id="panel-step1" class="step-panel active">
+      <div class="panel-header">
+        <div>
+          <h2>第一步：前一日未打卡课次分类</h2>
+          <p>导入当月 1 号至前一日的 <code>pclv</code> 考勤信息表，系统自动锁定最新日期（前一天）并分类。</p>
+        </div>
+      </div>
+
+      <div class="upload-grid single">
+        <div class="upload-box" id="dropzone-step1-pclv">
+          <div class="upload-icon">📄</div>
+          <div class="upload-title">点击或拖拽上传《pclv 考勤信息表》</div>
+          <div class="upload-hint">支持 .xlsx / .xls 格式</div>
+          <input type="file" id="file-step1-pclv" accept=".xlsx,.xls,.csv" />
+          <div class="file-status" id="status-step1-pclv">尚未上传文件</div>
+        </div>
+      </div>
+
+      <div id="result-step1" class="result-area hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <label for="step1-date-select">核对日期（默认前一日）：</label>
+            <select id="step1-date-select"></select>
+          </div>
+          <button type="button" id="btn-export-step1" class="btn btn-success">导出当日三类未打卡名单 (.xlsx)</button>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-card blue">
+            <span class="stat-label">仅学生未打卡</span>
+            <strong class="stat-value" id="count-only-stu">0</strong>
+          </div>
+          <div class="stat-card amber">
+            <span class="stat-label">仅教师未打卡</span>
+            <strong class="stat-value" id="count-only-tea">0</strong>
+          </div>
+          <div class="stat-card red">
+            <span class="stat-label">双方都未打卡</span>
+            <strong class="stat-value" id="count-both-un">0</strong>
+          </div>
+        </div>
+
+        <div class="result-block">
+          <h3>1. 仅学生未打卡</h3>
+          <div class="table-wrap" id="table-only-stu"></div>
+        </div>
+
+        <div class="result-block">
+          <h3>2. 仅教师未打卡</h3>
+          <div class="table-wrap" id="table-only-tea"></div>
+        </div>
+
+        <div class="result-block">
+          <h3>3. 双方都未打卡</h3>
+          <div class="table-wrap" id="table-both-un"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 第二步面板 ==================== -->
+    <section id="panel-step2" class="step-panel">
+      <div class="panel-header panel-header-flex">
+        <div>
+          <h2>第二步：空备注自动回填与超48小时弃审筛查</h2>
+          <p>筛选《学员补录详情》中备注为空的行，统一时间格式后匹配《取消课工单》，并独立统计超 48 小时弃审名单。</p>
+        </div>
+        <div class="tpl-btn-group">
+          <button type="button" class="btn btn-outline btn-sm js-dl-tpl-bulu">⬇ 补录详情模板</button>
+          <button type="button" class="btn btn-outline btn-sm js-dl-tpl-cancel">⬇ 取消课工单模板</button>
+        </div>
+      </div>
+
+      <div class="upload-grid double">
+        <div class="upload-box" id="dropzone-step2-bulu">
+          <div class="upload-icon">📋</div>
+          <div class="upload-title">1. 上传《学员补录详情》表</div>
+          <div class="upload-hint">检查 H 列“备注”为空的记录</div>
+          <input type="file" id="file-step2-bulu" accept=".xlsx,.xls,.csv" />
+          <div class="file-status" id="status-step2-bulu">尚未上传文件</div>
+        </div>
+
+        <div class="upload-box" id="dropzone-step2-cancel">
+          <div class="upload-icon">🗂️</div>
+          <div class="upload-title">2. 上传《取消课工单》表</div>
+          <div class="upload-hint">自动统一取消课日期与起始时间格式</div>
+          <input type="file" id="file-step2-cancel" accept=".xlsx,.xls,.csv" />
+          <div class="file-status" id="status-step2-cancel">尚未上传文件</div>
+        </div>
+      </div>
+
+      <div class="action-bar">
+        <button type="button" id="btn-run-step2" class="btn btn-primary">执行第二步核对</button>
+        <button type="button" id="btn-export-step2-bulu" class="btn btn-success hidden">导出已回填备注的《学员补录详情》(.xlsx)</button>
+        <button type="button" id="btn-export-step2-report" class="btn btn-secondary hidden">导出归因与超48h弃审清单 (.xlsx)</button>
+      </div>
+
+      <div id="result-step2" class="result-area hidden">
+        <div class="stats-row four">
+          <div class="stat-card slate">
+            <span class="stat-label">原表空备注总行数</span>
+            <strong class="stat-value" id="count-step2-empty">0</strong>
+          </div>
+          <div class="stat-card blue">
+            <span class="stat-label">回填“取消课工单”</span>
+            <strong class="stat-value" id="count-step2-cancel">0</strong>
+          </div>
+          <div class="stat-card amber">
+            <span class="stat-label">回填“弃审”</span>
+            <strong class="stat-value" id="count-step2-qishen">0</strong>
+          </div>
+          <div class="stat-card red">
+            <span class="stat-label">超48小时弃审课次</span>
+            <strong class="stat-value" id="count-step2-over48">0</strong>
+          </div>
+        </div>
+
+        <div class="result-block">
+          <h3>1. 匹配为“取消课工单”（24小时取消课 / 2小时内取消课）</h3>
+          <div class="table-wrap" id="table-step2-cancel"></div>
+        </div>
+
+        <div class="result-block">
+          <h3>2. 匹配为“弃审”课次名单</h3>
+          <div class="table-wrap" id="table-step2-qishen"></div>
+        </div>
+
+        <div class="result-block highlight-red">
+          <h3>3. 超48小时弃审课次名单（创建时间与取消课时间相差 &gt; 48小时）</h3>
+          <div class="table-wrap" id="table-step2-over48"></div>
+        </div>
+
+        <div class="result-block">
+          <h3>4. 仍未匹配到工单的空备注记录（需人工核实）</h3>
+          <div class="table-wrap" id="table-step2-unmatched"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 第三步面板 ==================== -->
+    <section id="panel-step3" class="step-panel">
+      <div class="panel-header panel-header-flex">
+        <div>
+          <h2>第三步：学员补录详情与 pclv 考勤表差异核对</h2>
+          <p>检查《学员补录详情》中有、但《pclv 考勤信息表》中没有的课次并全部列出（若前两步已上传过对应文件会自动同步，也可重新上传）。</p>
+        </div>
+        <div class="tpl-btn-group">
+          <button type="button" class="btn btn-outline btn-sm js-dl-tpl-bulu">⬇ 补录详情模板</button>
+        </div>
+      </div>
+
+      <div class="upload-grid double">
+        <div class="upload-box" id="dropzone-step3-bulu">
+          <div class="upload-icon">📋</div>
+          <div class="upload-title">1. 上传《学员补录详情》表</div>
+          <div class="upload-hint">支持 .xlsx / .xls 格式</div>
+          <input type="file" id="file-step3-bulu" accept=".xlsx,.xls,.csv" />
+          <div class="file-status" id="status-step3-bulu">尚未上传文件</div>
+        </div>
+
+        <div class="upload-box" id="dropzone-step3-pclv">
+          <div class="upload-icon">📄</div>
+          <div class="upload-title">2. 上传《pclv 考勤信息表》</div>
+          <div class="upload-hint">支持 .xlsx / .xls 格式</div>
+          <input type="file" id="file-step3-pclv" accept=".xlsx,.xls,.csv" />
+          <div class="file-status" id="status-step3-pclv">尚未上传文件</div>
+        </div>
+      </div>
+
+      <div class="action-bar">
+        <button type="button" id="btn-run-step3" class="btn btn-primary">执行第三步差异对比</button>
+        <button type="button" id="btn-export-step3" class="btn btn-success hidden">导出《pclv缺失课次名单》(.xlsx)</button>
+      </div>
+
+      <div id="result-step3" class="result-area hidden">
+        <div class="stats-row">
+          <div class="stat-card slate">
+            <span class="stat-label">补录详情总课次</span>
+            <strong class="stat-value" id="count-step3-bulu">0</strong>
+          </div>
+          <div class="stat-card blue">
+            <span class="stat-label">pclv 考勤表总课次</span>
+            <strong class="stat-value" id="count-step3-pclv">0</strong>
+          </div>
+          <div class="stat-card red">
+            <span class="stat-label">补录表有但 pclv 没有</span>
+            <strong class="stat-value" id="count-step3-missing">0</strong>
+          </div>
+        </div>
+
+        <div class="result-block">
+          <h3>《学员补录详情》中有但《pclv》中缺失的课次清单</h3>
+          <div class="table-wrap" id="table-step3-missing"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="utils.js"></script>
+  <script src="steps.js"></script>
+</body>
+</html>
