@@ -11,12 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
     buluRows: null,
     buluFileName: '',
     cancelRows: null,
-    cancelFileName: '',
-
-    // 缓存各步计算结果，供导出按钮使用
-    step1Result: null,
-    step2Result: null,
-    step3Result: null
+    cancelFileName: ''
   };
 
   // ==================== 空白表头模板下载（仅保留第一行 Title） ====================
@@ -218,8 +213,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    state.step1Result = { targetDate, onlyStu, onlyTea, bothUn };
-
     document.getElementById('count-only-stu').textContent = onlyStu.length;
     document.getElementById('count-only-tea').textContent = onlyTea.length;
     document.getElementById('count-both-un').textContent = bothUn.length;
@@ -263,35 +256,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('step1-date-select').addEventListener('change', (e) => {
     renderStep1ByDate(e.target.value);
-  });
-
-  document.getElementById('btn-export-step1').addEventListener('click', () => {
-    if (!state.step1Result) return;
-    const { targetDate, onlyStu, onlyTea, bothUn } = state.step1Result;
-
-    const mapForExport = (list) =>
-      list.map((r) => ({
-        课次时间: r['课次时间'],
-        校区名称: r['校区名称'],
-        授课方式: r['授课方式'],
-        科目: r['科目'],
-        年级: r['年级'],
-        学员姓名: r['学员姓名'],
-        学员考勤: r['学员考勤'],
-        教师姓名: r['教师姓名'],
-        教师考勤: r['教师考勤'],
-        学管: r['学管'],
-        备注: r['备注']
-      }));
-
-    ExcelUtils.exportExcel(
-      [
-        { name: '仅学生未打卡', rows: mapForExport(onlyStu) },
-        { name: '仅教师未打卡', rows: mapForExport(onlyTea) },
-        { name: '双方都未打卡', rows: mapForExport(bothUn) }
-      ],
-      `未打卡分类名单_${targetDate}.xlsx`
-    );
   });
 
   // =========================================================================
@@ -361,13 +325,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const matchedQishenList = [];
     const unmatchedEmptyList = [];
 
-    const updatedBuluRows = state.buluRows.map((bRow) => {
+    state.buluRows.forEach((bRow) => {
       const cloned = { ...bRow };
       const remark = ExcelUtils.cleanStr(cloned['备注']);
 
       // 备注不为空的行保持原样，不参与匹配
       if (remark !== '') {
-        return cloned;
+        return;
       }
 
       emptyRemarkCount++;
@@ -385,7 +349,7 @@ document.addEventListener('DOMContentLoaded', () => {
             _原业务类型: hit._bizType,
             _提交人: hit['提交人']
           });
-          return cloned;
+          return;
         }
         if (hit._bizType === '弃审') {
           cloned['备注'] = '弃审';
@@ -394,22 +358,13 @@ document.addEventListener('DOMContentLoaded', () => {
             _原业务类型: hit._bizType,
             _提交人: hit['提交人']
           });
-          return cloned;
+          return;
         }
       }
 
       // 未命中（或命中了首课失败等无需处理的类型）归入待核实
       unmatchedEmptyList.push(cloned);
-      return cloned;
     });
-
-    state.step2Result = {
-      updatedBuluRows,
-      matchedCancelList,
-      matchedQishenList,
-      over48QishenList,
-      unmatchedEmptyList
-    };
 
     // 更新统计数字
     document.getElementById('count-step2-empty').textContent = emptyRemarkCount;
@@ -488,8 +443,6 @@ document.addEventListener('DOMContentLoaded', () => {
     );
 
     document.getElementById('result-step2').classList.remove('hidden');
-    document.getElementById('btn-export-step2-bulu').classList.remove('hidden');
-    document.getElementById('btn-export-step2-report').classList.remove('hidden');
   }
 
   function formatCreateTimeDisplay(val) {
@@ -500,44 +453,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('btn-run-step2').addEventListener('click', runStep2);
-
-  // 导出已自动回填备注的《学员补录详情》完整表
-  document.getElementById('btn-export-step2-bulu').addEventListener('click', () => {
-    if (!state.step2Result) return;
-    ExcelUtils.exportExcel(
-      [{ name: '学员补录详情', rows: state.step2Result.updatedBuluRows }],
-      '学员补录详情_已自动回填备注.xlsx'
-    );
-  });
-
-  // 导出第二步汇总核查清单（含超48小时弃审课次名单）
-  document.getElementById('btn-export-step2-report').addEventListener('click', () => {
-    if (!state.step2Result) return;
-    const { matchedCancelList, matchedQishenList, over48QishenList, unmatchedEmptyList } =
-      state.step2Result;
-
-    const over48Export = over48QishenList.map((r) => ({
-      取消课时间: r._stdStart,
-      工单创建时间: r._createStr,
-      相差小时数: r._diffHours,
-      时间差说明: r._diffDesc,
-      学生姓名: r['学生姓名'],
-      教师姓名: r['教师姓名'],
-      科目: r['科目'],
-      提交人: r['提交人'],
-      业务类型: r['业务类型']
-    }));
-
-    ExcelUtils.exportExcel(
-      [
-        { name: '回填-取消课工单', rows: matchedCancelList },
-        { name: '回填-弃审', rows: matchedQishenList },
-        { name: '超48小时弃审课次名单', rows: over48Export },
-        { name: '未匹配空备注记录', rows: unmatchedEmptyList }
-      ],
-      '考勤第二步_工单归因与超48h弃审名单.xlsx'
-    );
-  });
 
   // =========================================================================
   // 第三步：对比《学员补录详情》与《pclv》，列出补录表有但 pclv 没有的课次
@@ -559,7 +474,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    // 找出在《学员补录详情》中有、但在《pclv》中没有的课次，并记录原表对应行数（Excel行号 - 1）
+    // 找出在《学员补录详情》中有、但在《pclv》中没有的课次，并记录原表对应行数
     const missingInPclv = [];
     state.buluRows.forEach((bRow, idx) => {
       const stdStart = ExcelUtils.extractStartDateTime(bRow['上课时间']);
@@ -567,15 +482,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const tea = ExcelUtils.cleanStr(bRow['教师']);
       const key = `${stdStart}|${stu}|${tea}`;
       if (!pclvKeySet.has(key)) {
-        // idx 从 0 开始：Excel 实际行号为 idx + 2，减去表头 1 行后即为 idx + 1
+        // idx 从 0 开始，第 1 行为表头，因此 Excel 实际行号为 idx + 2
         missingInPclv.push({
-          _原表行数: idx + 1,
+          _原表行数: idx + 2,
           ...bRow
         });
       }
     });
-
-    state.step3Result = missingInPclv;
 
     document.getElementById('count-step3-bulu').textContent = state.buluRows.length;
     document.getElementById('count-step3-pclv').textContent = state.pclvRows.length;
@@ -612,23 +525,7 @@ document.addEventListener('DOMContentLoaded', () => {
     );
 
     document.getElementById('result-step3').classList.remove('hidden');
-    document.getElementById('btn-export-step3').classList.remove('hidden');
   }
 
   document.getElementById('btn-run-step3').addEventListener('click', runStep3);
-
-  document.getElementById('btn-export-step3').addEventListener('click', () => {
-    if (!state.step3Result) return;
-    const exportRows = state.step3Result.map((r) => {
-      const { _原表行数, ...rest } = r;
-      return {
-        原补录表行数: _原表行数,
-        ...rest
-      };
-    });
-    ExcelUtils.exportExcel(
-      [{ name: '补录表有但pclv缺失', rows: exportRows }],
-      'pclv缺失课次名单.xlsx'
-    );
-  });
 });
