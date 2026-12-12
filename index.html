@@ -22,8 +22,8 @@
   </header>
 
   <main class="container">
-    <!-- 顶部三个步骤选项入口 -->
-    <section class="step-selector" aria-label="核对步骤选择">
+    <!-- 顶部选项卡入口 -->
+    <section class="step-selector" aria-label="核对功能选择">
       <button type="button" class="step-card active" data-step="step1">
         <span class="step-num">第一步</span>
         <strong class="step-title">前一日未打卡分类</strong>
@@ -40,6 +40,12 @@
         <span class="step-num">第三步</span>
         <strong class="step-title">补录表与考勤表差异核对</strong>
         <span class="step-desc">对比补录详情与 pclv，列出考勤表中缺失的课次</span>
+      </button>
+
+      <button type="button" class="step-card" data-step="qishen">
+        <span class="step-num">独立板块</span>
+        <strong class="step-title">弃审核对</strong>
+        <span class="step-desc">对比弃审名单与高端配课表，筛查系统中仍未删除的课次</span>
       </button>
     </section>
 
@@ -232,6 +238,63 @@
         <div class="result-block">
           <h3>《学员补录详情》中有但《pclv》中缺失的课次清单</h3>
           <div class="table-wrap" id="table-step3-missing"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 独立板块：弃审核对面板 ==================== -->
+    <section id="panel-qishen" class="step-panel">
+      <div class="panel-header panel-header-flex">
+        <div>
+          <h2>弃审核对：系统未删除课次筛查</h2>
+          <p>对比《弃审表》与《高端配课表》，筛查弃审名单中仍存在于系统（尚未删除）的课次。</p>
+        </div>
+        <div class="tpl-btn-group">
+          <button type="button" class="btn btn-outline btn-sm js-dl-tpl-qishen">⬇ 弃审模板</button>
+        </div>
+      </div>
+
+      <div class="upload-grid double">
+        <div class="upload-box" id="dropzone-qishen-list">
+          <div class="upload-icon">📑</div>
+          <div class="upload-title">1. 上传《弃审表》</div>
+          <div class="upload-hint">包含学员学号、学生姓名、取消课日期、起始时间、科目、教师姓名</div>
+          <input type="file" id="file-qishen-list" accept=".xlsx,.xls,.csv" />
+          <div class="file-status" id="status-qishen-list">尚未上传文件</div>
+        </div>
+
+        <div class="upload-box" id="dropzone-qishen-gaoduan">
+          <div class="upload-icon">🗂️</div>
+          <div class="upload-title">2. 上传《高端配课表》</div>
+          <div class="upload-hint">系统中当月现有的全部课次明细（.xlsx / .xls）</div>
+          <input type="file" id="file-qishen-gaoduan" accept=".xlsx,.xls,.csv" />
+          <div class="file-status" id="status-qishen-gaoduan">尚未上传文件</div>
+        </div>
+      </div>
+
+      <div class="action-bar">
+        <button type="button" id="btn-run-qishen" class="btn btn-primary">执行弃审核对</button>
+      </div>
+
+      <div id="result-qishen" class="result-area hidden">
+        <div class="stats-row">
+          <div class="stat-card slate">
+            <span class="stat-label">弃审名单总课次</span>
+            <strong class="stat-value" id="count-qishen-total">0</strong>
+          </div>
+          <div class="stat-card blue">
+            <span class="stat-label">高端配课表总课次</span>
+            <strong class="stat-value" id="count-qishen-gaoduan">0</strong>
+          </div>
+          <div class="stat-card red">
+            <span class="stat-label">系统中仍未删除课次</span>
+            <strong class="stat-value" id="count-qishen-matched">0</strong>
+          </div>
+        </div>
+
+        <div class="result-block highlight-red">
+          <h3>《弃审表》中仍存在于《高端配课表》（尚未从系统删除）的课次清单</h3>
+          <div class="table-wrap" id="table-qishen-matched"></div>
         </div>
       </div>
     </section>

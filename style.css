@@ -83,10 +83,10 @@ body {
   padding: 0 20px;
 }
 
-/* 顶部三个步骤选项卡片 */
+/* 顶部四个功能选项卡片 */
 .step-selector {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 16px;
   margin-bottom: 24px;
 }
@@ -474,6 +474,12 @@ tr:hover td {
   text-align: center;
   color: var(--text-muted);
   font-size: 13.5px;
+}
+
+@media (max-width: 1024px) {
+  .step-selector {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 @media (max-width: 820px) {

@@ -1,6 +1,6 @@
 /**
  * steps.js
- * 实现考勤异常核对的三步完整业务逻辑、模板下载与交互绑定
+ * 实现考勤异常核对的三步完整业务逻辑、弃审核对独立板块、模板下载与交互绑定
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -11,7 +11,11 @@ document.addEventListener('DOMContentLoaded', () => {
     buluRows: null,
     buluFileName: '',
     cancelRows: null,
-    cancelFileName: ''
+    cancelFileName: '',
+    qishenRows: null,
+    qishenFileName: '',
+    gaoduanRows: null,
+    gaoduanFileName: ''
   };
 
   // ==================== 空白表头模板下载（仅保留第一行 Title） ====================
@@ -39,6 +43,15 @@ document.addEventListener('DOMContentLoaded', () => {
     '教师姓名'
   ];
 
+  const QISHEN_TEMPLATE_HEADERS = [
+    '学员学号',
+    '学生姓名',
+    '取消课日期',
+    '起始时间',
+    '科目',
+    '教师姓名'
+  ];
+
   document.querySelectorAll('.js-dl-tpl-bulu').forEach((btn) => {
     btn.addEventListener('click', () => {
       ExcelUtils.exportHeaderOnlyTemplate(BULU_TEMPLATE_HEADERS, '学员补录详情模板.xlsx');
@@ -51,7 +64,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // ==================== 顶部三个步骤选项卡切换 ====================
+  document.querySelectorAll('.js-dl-tpl-qishen').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ExcelUtils.exportHeaderOnlyTemplate(QISHEN_TEMPLATE_HEADERS, '弃审模板.xlsx');
+    });
+  });
+
+  // ==================== 顶部选项卡切换 ====================
   const stepCards = document.querySelectorAll('.step-card');
   const stepPanels = document.querySelectorAll('.step-panel');
 
@@ -153,11 +172,43 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  async function handleLoadQishen(file) {
+    try {
+      const { rows } = await ExcelUtils.readExcelFile(file);
+      state.qishenRows = rows;
+      state.qishenFileName = file.name;
+
+      const msg = `已加载：${file.name}（共 ${rows.length} 条记录）`;
+      markBoxLoaded('dropzone-qishen-list', 'status-qishen-list', msg);
+
+      if (state.gaoduanRows) runQishenCheck();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleLoadGaoduan(file) {
+    try {
+      const { rows } = await ExcelUtils.readExcelFile(file);
+      state.gaoduanRows = rows;
+      state.gaoduanFileName = file.name;
+
+      const msg = `已加载：${file.name}（共 ${rows.length} 条记录）`;
+      markBoxLoaded('dropzone-qishen-gaoduan', 'status-qishen-gaoduan', msg);
+
+      if (state.qishenRows) runQishenCheck();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
   bindUploadBox('dropzone-step1-pclv', 'file-step1-pclv', handleLoadPclv);
   bindUploadBox('dropzone-step2-bulu', 'file-step2-bulu', handleLoadBulu);
   bindUploadBox('dropzone-step2-cancel', 'file-step2-cancel', handleLoadCancel);
   bindUploadBox('dropzone-step3-bulu', 'file-step3-bulu', handleLoadBulu);
   bindUploadBox('dropzone-step3-pclv', 'file-step3-pclv', handleLoadPclv);
+  bindUploadBox('dropzone-qishen-list', 'file-qishen-list', handleLoadQishen);
+  bindUploadBox('dropzone-qishen-gaoduan', 'file-qishen-gaoduan', handleLoadGaoduan);
 
   // =========================================================================
   // 第一步：前一日未打卡分类（仅学生未打卡 / 仅教师未打卡 / 双方都未打卡）
@@ -528,4 +579,94 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('btn-run-step3').addEventListener('click', runStep3);
+
+  // =========================================================================
+  // 独立板块：弃审核对（检查《弃审表》中是否仍有课次残留在《高端配课表》中）
+  // =========================================================================
+  function runQishenCheck() {
+    if (!state.qishenRows || !state.gaoduanRows) {
+      alert('请先上传《弃审表》和《高端配课表》两份表格！');
+      return;
+    }
+
+    // 1. 建立《高端配课表》哈希索引：统一开始时间 (YYYY-MM-DD HH:MM) + 学生姓名 + 教师姓名
+    const gaoduanMap = new Map();
+    state.gaoduanRows.forEach((gRow) => {
+      const stdStart =
+        ExcelUtils.extractStartDateTime(gRow['起始时间']) ||
+        ExcelUtils.combineDateAndTime(gRow['上课日期'], gRow['起始时间']);
+      const stu = ExcelUtils.cleanStr(gRow['学生姓名']);
+      const tea = ExcelUtils.cleanStr(gRow['教师姓名']);
+
+      if (stdStart && stu && tea) {
+        const key = `${stdStart}|${stu}|${tea}`;
+        if (!gaoduanMap.has(key)) {
+          gaoduanMap.set(key, gRow);
+        }
+      }
+    });
+
+    // 2. 遍历《弃审表》，筛出仍存在于《高端配课表》中的未删课次
+    const matchedInSystem = [];
+    state.qishenRows.forEach((qRow, idx) => {
+      const stdStart = ExcelUtils.combineDateAndTime(qRow['取消课日期'], qRow['起始时间']);
+      const stu = ExcelUtils.cleanStr(qRow['学生姓名']);
+      const tea = ExcelUtils.cleanStr(qRow['教师姓名']);
+      const key = `${stdStart}|${stu}|${tea}`;
+
+      const hit = gaoduanMap.get(key);
+      if (hit) {
+        const endHM = ExcelUtils.normalizeTimeHM(hit['结束时间']);
+        const timeRange = endHM ? `${stdStart}-${endHM}` : stdStart;
+
+        matchedInSystem.push({
+          _原表行数: idx + 2,
+          _课次时间: timeRange,
+          _学员学号: ExcelUtils.cleanStr(qRow['学员学号']) || ExcelUtils.cleanStr(hit['学生编码']),
+          _学生姓名: stu,
+          _科目: ExcelUtils.cleanStr(qRow['科目']) || ExcelUtils.cleanStr(hit['科目']),
+          _教师姓名: tea,
+          _教学区: ExcelUtils.cleanStr(hit['教学区']),
+          _当前学管: ExcelUtils.cleanStr(hit['当前学管']),
+          _课次ID: ExcelUtils.cleanStr(hit['课次ID'])
+        });
+      }
+    });
+
+    document.getElementById('count-qishen-total').textContent = state.qishenRows.length;
+    document.getElementById('count-qishen-gaoduan').textContent = state.gaoduanRows.length;
+    document.getElementById('count-qishen-matched').textContent = matchedInSystem.length;
+
+    const qishenCols = [
+      {
+        key: '_原表行数',
+        label: '原弃审表行数',
+        render: (r) => `<span class="badge badge-amber">第 ${r._原表行数} 行</span>`
+      },
+      { key: '_课次时间', label: '课次时间' },
+      { key: '_学员学号', label: '学员学号' },
+      { key: '_学生姓名', label: '学生姓名' },
+      { key: '_科目', label: '科目' },
+      { key: '_教师姓名', label: '教师姓名' },
+      { key: '_教学区', label: '教学区' },
+      { key: '_当前学管', label: '当前学管' },
+      { key: '_课次ID', label: '系统课次ID' },
+      {
+        key: '_status',
+        label: '核对状态',
+        render: () => '<span class="badge badge-red">系统未删除</span>'
+      }
+    ];
+
+    ExcelUtils.renderTable(
+      'table-qishen-matched',
+      matchedInSystem,
+      qishenCols,
+      '核对通过：《弃审表》中的所有课次均已从高端配课表中删除'
+    );
+
+    document.getElementById('result-qishen').classList.remove('hidden');
+  }
+
+  document.getElementById('btn-run-qishen').addEventListener('click', runQishenCheck);
 });
